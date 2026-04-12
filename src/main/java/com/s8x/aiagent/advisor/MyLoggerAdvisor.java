@@ -1,61 +1,46 @@
 package com.s8x.aiagent.advisor;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.NonNull;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClientMessageAggregator;
-import org.springframework.ai.chat.client.ChatClientRequest;
-import org.springframework.ai.chat.client.ChatClientResponse;
-import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
-import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
-import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
-import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.*;
+import org.springframework.ai.chat.model.MessageAggregator;
 import reactor.core.publisher.Flux;
 
+/**
+ * 自定义日志 Advisor
+ * 打印 info 级别日志、只输出单次用户提示词和 AI 回复的文本
+ */
 @Slf4j
-public class MyLoggerAdvisor implements CallAdvisor, StreamAdvisor {
-
-	private static final Logger logger = LoggerFactory.getLogger(MyLoggerAdvisor.class);
+public class MyLoggerAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
 
 	@Override
-	public @NonNull String getName() {
+	public String getName() {
 		return this.getClass().getSimpleName();
 	}
 
 	@Override
-	public int getOrder() { 
-		return 110;
+	public int getOrder() {
+		return 0;
 	}
 
-
-	@Override
-	public @NonNull ChatClientResponse adviseCall(@NonNull ChatClientRequest chatClientRequest, CallAdvisorChain callAdvisorChain) {
-		logRequest(chatClientRequest);
-
-		ChatClientResponse chatClientResponse = callAdvisorChain.nextCall(chatClientRequest);
-
-		logResponse(chatClientResponse);
-
-		return chatClientResponse;
+	private AdvisedRequest before(AdvisedRequest request) {
+		log.info("AI Request: {}", request.userText());
+		return request;
 	}
 
-	@Override
-	public @NonNull Flux<ChatClientResponse> adviseStream(@NonNull ChatClientRequest chatClientRequest,
-                                                          StreamAdvisorChain streamAdvisorChain) {
-		logRequest(chatClientRequest);
-
-		Flux<ChatClientResponse> chatClientResponses = streamAdvisorChain.nextStream(chatClientRequest);
-
-		return new ChatClientMessageAggregator().aggregateChatClientResponse(chatClientResponses, this::logResponse);
+	private void observeAfter(AdvisedResponse advisedResponse) {
+		log.info("AI Response: {}", advisedResponse.response().getResult().getOutput().getText());
 	}
 
-	private void logRequest(ChatClientRequest request) {
-		logger.info("request: {}", request.prompt());
+	public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
+		advisedRequest = this.before(advisedRequest);
+		AdvisedResponse advisedResponse = chain.nextAroundCall(advisedRequest);
+		this.observeAfter(advisedResponse);
+		return advisedResponse;
 	}
 
-	private void logResponse(ChatClientResponse chatClientResponse) {
-		logger.info("response: {}", chatClientResponse.chatResponse().getResult().getOutput().getText());
+	public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
+		advisedRequest = this.before(advisedRequest);
+		Flux<AdvisedResponse> advisedResponses = chain.nextAroundStream(advisedRequest);
+		return (new MessageAggregator()).aggregateAdvisedResponse(advisedResponses, this::observeAfter);
 	}
-
 }

@@ -1,59 +1,49 @@
 package com.s8x.aiagent.advisor;
 
-import org.jspecify.annotations.NonNull;
-import org.springframework.ai.chat.client.ChatClientRequest;
-import org.springframework.ai.chat.client.ChatClientResponse;
-import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
-import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
-import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.chat.client.advisor.api.*;
+import reactor.core.publisher.Flux;
 
+import java.util.HashMap;
 import java.util.Map;
 
-public class ReReadingAdvisor implements BaseAdvisor {
+/**
+ * 自定义 Re2 Advisor
+ * 可提高大型语言模型的推理能力
+ */
+public class ReReadingAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
 
-    private static final String DEFAULT_RE2_ADVISE_TEMPLATE = """
-			{re2_input_query}
-			Read the question again: {re2_input_query}
-			""";
 
-    private final String re2AdviseTemplate;
+    private AdvisedRequest before(AdvisedRequest advisedRequest) {
 
-    private int order = 0;
+        Map<String, Object> advisedUserParams = new HashMap<>(advisedRequest.userParams());
+        advisedUserParams.put("re2_input_query", advisedRequest.userText());
 
-    public ReReadingAdvisor() {
-        this(DEFAULT_RE2_ADVISE_TEMPLATE);
-    }
-
-    public ReReadingAdvisor(String re2AdviseTemplate) {
-        this.re2AdviseTemplate = re2AdviseTemplate;
-    }
-
-    @Override
-    public @NonNull ChatClientRequest before(ChatClientRequest chatClientRequest, @NonNull AdvisorChain advisorChain) {
-        String augmentedUserText = PromptTemplate.builder()
-                .template(this.re2AdviseTemplate)
-                .variables(Map.of("re2_input_query", chatClientRequest.prompt().getUserMessage().getText()))
-                .build()
-                .render();
-
-        return chatClientRequest.mutate()
-                .prompt(chatClientRequest.prompt().augmentUserMessage(augmentedUserText))
+        return AdvisedRequest.from(advisedRequest)
+                .userText("""
+                        {re2_input_query}
+                        Read the question again: {re2_input_query}
+                        """)
+                .userParams(advisedUserParams)
                 .build();
     }
 
     @Override
-    public @NonNull ChatClientResponse after(@NonNull ChatClientResponse chatClientResponse, @NonNull AdvisorChain advisorChain) {
-        return chatClientResponse;
+    public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
+        return chain.nextAroundCall(this.before(advisedRequest));
+    }
+
+    @Override
+    public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
+        return chain.nextAroundStream(this.before(advisedRequest));
     }
 
     @Override
     public int getOrder() {
-        return this.order;
+        return 0;
     }
 
-    public ReReadingAdvisor withOrder(int order) {
-        this.order = order;
-        return this;
+    @Override
+    public String getName() {
+        return this.getClass().getSimpleName();
     }
-
 }
