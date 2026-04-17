@@ -17,7 +17,7 @@ public class MoneyAppVectorStoreConfig {
     private MoneyAppDocumentLoader moneyAppDocumentLoader;
     
     @Bean
-    VectorStore MoneyAppVectorStore(EmbeddingModel dashscopeEmbeddingModel) {
+    VectorStore moneyAppVectorStore(EmbeddingModel dashscopeEmbeddingModel) {
         SimpleVectorStore simpleVectorStore = SimpleVectorStore.builder(dashscopeEmbeddingModel)
                 .build();
         // 加载文档
